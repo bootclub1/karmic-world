@@ -1,0 +1,18 @@
+{
+  "$comment": [
+    "aibot 配置文件 —— 可入库，不含任何密钥",
+    "优先级：内置默认值 < 本文件 < 环境变量 < CLI 参数",
+    "apiKey 严禁写在这里，会直接拒绝加载（见 src/config.mjs）"
+  ],
+  "provider": "openai",
+  "baseUrl": "https://api.openai.com/v1",
+  "model": "gpt-4o-mini",
+  "temperature": 0,
+  "maxTurns": 12,
+  "timeoutMs": 60000,
+  "logLevel": "info",
+  "streaming": false,
+  "allowShell": false,
+  "maxTotalTokens": 200000,
+  "allowedRoots": ["<workspace>"]
+}

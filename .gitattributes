@@ -1,0 +1,49 @@
+# ══════════════════════════════════════════════════════════════
+#  Git 属性规范 —— 保证跨平台一致性
+#  原则：仓库内一律 LF，工作区按平台自动转换
+# ══════════════════════════════════════════════════════════════
+
+# ── 默认：由 git 自动判定文本文件并规范化为 LF ──
+* text=auto eol=lf
+
+# ── 显式声明为文本 + LF（防止 Windows 上被转成 CRLF 入库） ──
+*.md        text eol=lf
+*.txt       text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+*.json      text eol=lf
+*.js        text eol=lf
+*.mjs       text eol=lf
+*.cjs       text eol=lf
+*.ts        text eol=lf
+*.sh        text eol=lf
+*.conf      text eol=lf
+.gitignore  text eol=lf
+.gitattributes text eol=lf
+.editorconfig  text eol=lf
+
+# ── 脚本必须可执行（Linux CI 上需要） ──
+*.sh        text eol=lf
+.githooks/* text eol=lf
+.github/ci/* text eol=lf
+
+# ── 二进制文件：禁止任何转换与 diff ──
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.ico       binary
+*.pdf       binary
+*.zip       binary
+*.gz        binary
+*.woff      binary
+*.woff2     binary
+*.ttf       binary
+
+# ── 语言统计：文档不计入代码占比 ──
+docs/**     linguist-documentation
+*.md        linguist-detectable=false
+
+# ── diff 行为 ──
+*.lock      -diff
+package-lock.json -diff linguist-generated

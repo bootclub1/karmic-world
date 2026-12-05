@@ -65,7 +65,7 @@ GATE_COMMIT_SUBJECT_MAX=72
 bash .githooks/install.sh              # 安装（设 core.hooksPath=.githooks）
 bash .githooks/install.sh --status     # 查看状态
 bash .githooks/install.sh --uninstall  # 卸载
-bash .githooks/selftest.sh             # 自测 12 项（沙箱内跑，不污染仓库）
+bash .githooks/selftest.sh             # 自测 14 项（沙箱内跑，不污染仓库）
 ```
 
 ## 七、边界与未覆盖项
@@ -171,12 +171,12 @@ gh pr merge --merge --delete-branch
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
-| 1.0.0 | 2026-12-05 | 初版：5 关 + commit-msg + 审计 + 自测 12 项 |
+| 1.0.0 | 2026-12-05 | 初版：5 关 + commit-msg + 审计 + 自测 14 项 |
 | 1.1.0 | 2026-12-05 | 补齐 CI 必需状态检查；确认必需检查必须配合 PR 流程，直接 push 会死锁 |
 
-## 九、实测验证记录（2026-12-05）
+## 十、实测验证记录（2026-12-05）
 
-自测 12/12 全通过（`.githooks/selftest.sh`，mktemp 沙箱内进行）。此外在**真实仓库**做了端到端验证：
+自测 14/14 全通过（`.githooks/selftest.sh`，mktemp 沙箱内进行）。此外在**真实仓库**做了端到端验证：
 
 | 场景 | 命令 | 实测结果 |
 |---|---|---|
@@ -192,3 +192,61 @@ gh pr merge --merge --delete-branch
 ### 一个已知的语义陷阱（本次实测踩到）
 
 「NOT 快进」不等于「`--force`」。`git reset --hard HEAD~1` 后再提交，若基线恰好等于远端 HEAD，则仍是**快进**推送，门禁按设计放行。构造真正的分叉必须让本地与远端**各自前进**（如：远端有 A→B，本地退到 A 后提交 C）。验证强推拦截时请按此构造，否则会误以为门禁失效。
+
+## 十一、标准溯源与局限
+
+> 这一节回答一个关键问题：**这些规则值是哪来的？**
+> 其中一部分有权威出处，一部分是本仓库的定制阈值。混为一谈会误导后来者。
+
+### 分项溯源
+
+| 规则 | 值 | 来源 | 证据等级 |
+|---|---|---|---|
+| 提交信息格式 | `<type>(<scope>): <subject>` | Conventional Commits 1.0.0 规范 | **CROSS-VERIFIED** |
+| 提交类型集 | `feat/fix/docs/style/refactor/perf/test/build/ci/chore/revert` | 规范仅强制 `feat`/`fix`；其余来自 `@commitlint/config-conventional`（Angular 约定，规范明确写为"推荐"） | **CROSS-VERIFIED** |
+| 首行 ≤ 72 | 72 字符 | **规范无此规定**。72 来自 git 传统：`git commit` 编辑器默认 72 列折行、`git log` 不折行显示，以及 Linux kernel "主题 50 / 正文 72" 惯例 | **行业惯例，非规范** |
+| 单文件 ≤ 5 MB | 5 MB | **本仓库自定阈值。** GitHub 官方限制是 50 MiB 警告 / 100 MiB 硬拒 / 网页上传 25 MiB | **自定，无外部出处** |
+| 身份白名单 | `bootclub1 <cms10010@qq.com>` | 本仓库真实发生过身份漂移（`sms10088` → `bootclub1`），固化为规则防复发 | **本地推导** |
+| 敏感路径清单 | `.env` `*.pem` `id_rsa*` 等 | **自选清单**，参考常见密钥载体 | **自定，近似** |
+| 密钥指纹正则 | `ghp_` `AKIA` `sk-` `AIza` `xox*` `PRIVATE KEY` | **自选正则**，覆盖常见平台前缀 | **自定，近似** |
+| 强推审批令牌 | `GATE_APPROVE_FORCE_PUSH` | 本仓库 2026-12-05 执行历史重写时产生需求 | **本地推导** |
+
+### 需要明确的三个认知
+
+**1. 72 字符不是 Conventional Commits 的规定。**
+
+规范原文只要求「类型 + 可选 scope + 可选 ! + 冒号空格 + 描述」，未涉及长度。72 是 git 生态的传统值。若需与 kernel 惯例严格对齐，主题行应为 **50** 字符，正文 72 折行 —— 本仓库采用了较宽松的口径。
+
+**2. 5 MB 与平台限制不对齐。**
+
+- GitHub 超过 **50 MiB** 给警告，push 仍成功
+- GitHub 超过 **100 MiB** 直接拒绝，报 `GH001: Large files detected`
+- 网页上传上限 **25 MiB**
+- GitHub 建议仓库总量 < 1 GB，强烈建议 < 5 GB
+
+本仓库取 5 MB，比平台硬限制严格 20 倍。目的不是对齐平台，而是**拦截误提交大二进制**（构建产物、数据集、模型权重）。若将来要放资源文件，需要调整此值。
+
+**3. 密钥指纹是正则近似，不是高熵检测。**
+
+能抓有固定前缀的格式；**抓不到**无固定前缀的密钥（AWS Secret Key、数据库连接串、JWT、自定义 token）。它降低常见事故概率，不保证零泄漏。真正的防线是「不把密钥写进工作树」。
+
+### 故意未开启的保护项
+
+以下 GitHub 原生保护**未启用**，理由是单人仓库开启会阻塞自身：
+
+| 保护项 | 默认 | 未开启原因 |
+|---|---|---|
+| `required_approving_review_count` ≥ 1 | 0 | 单人仓库无法自审自批 |
+| `required_signatures`（GPG 签名） | false | 单人场景收益低于维护成本 |
+| `required_linear_history` | false | 需要保留 PR merge commit 作为门禁生效证据 |
+| `CODEOWNERS` 强制审查 | — | 无第二人可指定 |
+
+**这是取舍，不是遗漏。** 若仓库转为多人协作，上述四项应全部开启。
+
+### 威胁模型未覆盖的部分
+
+- 拥有本机管理员权限的攻击者
+- 通过网页端/API 直接修改仓库（绕过本地 hooks，只能靠远端保护）
+- CI 供应链攻击（workflow 引用的 action 被投毒）
+- 本仓库的 `gate-ci.sh` 自身被篡改后提交（会由下一次 PR 审查发现，但无自动检测）
+
