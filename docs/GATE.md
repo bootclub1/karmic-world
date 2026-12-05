@@ -81,6 +81,36 @@ bash .githooks/selftest.sh             # 自测 12 项（沙箱内跑，不污�
 - Settings → Branches → 保护 `main`：Require PR before merging、Do not allow force pushes、Do not allow deletions
 - 这一步做了之后，即使本地 `--no-verify` 也推不上去，门禁才算真正闭环。
 
+### ✅ 服务端加固已完成（2026-12-05，经 REST API 写入）
+
+`main` 分支保护当前生效配置：
+
+| 设置项 | 值 | 含义 |
+|---|---|---|
+| `enforce_admins` | **true** | **管理员同样受限**，这是关键——否则 owner 可绕过全部保护 |
+| `allow_force_pushes` | **false** | 禁止强推 |
+| `allow_deletions` | **false** | 禁止删除分支 |
+| `required_pull_request_reviews` | null（未要求） | 单人仓库不设 PR 流程，避免日常推送被卡 |
+| `required_status_checks` | null（未要求） | 未接 CI |
+
+**远端实测（绕过本地门禁 `--no-verify` 直接推）**：
+
+```
+remote: error: GH006: Protected branch update failed for refs/heads/main.
+remote: - Cannot force-push to this branch
+ ! [remote rejected] main -> main (protected branch hook declined)
+```
+
+即：本地门禁可被 `--no-verify` 绕过，**远端保护不可绕过**。两层叠加才是闭环。
+
+复验命令：
+```bash
+gh api repos/bootclub1/karmic-world/branches/main/protection \
+  --jq '{enforce_admins:.enforce_admins.enabled, allow_force_pushes:.allow_force_pushes.enabled, allow_deletions:.allow_deletions.enabled}'
+```
+
+> 维护提示：确需强推（如历史重写）时，须先用 PUT 整包把 `allow_force_pushes` 临时设为 `true`，操作完**立刻改回 `false`**。2026-12-05 清理探针提交时执行过一次该窗口流程，已完成并复验恢复。
+
 ## 八、变更记录
 
 | 版本 | 日期 | 变更 |
