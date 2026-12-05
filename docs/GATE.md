@@ -86,3 +86,22 @@ bash .githooks/selftest.sh             # 自测 12 项（沙箱内跑，不污�
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 1.0.0 | 2026-12-05 | 初版：5 关 + commit-msg + 审计 + 自测 12 项 |
+
+## 九、实测验证记录（2026-12-05）
+
+自测 12/12 全通过（`.githooks/selftest.sh`，mktemp 沙箱内进行）。此外在**真实仓库**做了端到端验证：
+
+| 场景 | 命令 | 实测结果 |
+|---|---|---|
+| 合规提交 | `git commit -m "feat(gate): ..."` | PASS，实际生成 `3997fc3` |
+| 非规范提交信息 | `git commit -m "随便写个说明"` | **BLOCKED** `exit=1` |
+| 敏感路径入库 | `git add -f .env` | **BLOCKED** `exit=1` |
+| 快进推送 | `git push origin main` | PASS，`62fb4ae..3997fc3` |
+| 强推受保护分支（无审批） | `git push --force origin main` | **BLOCKED** `exit=1` |
+| 强推受保护分支（带审批） | `GATE_APPROVE_FORCE_PUSH=main git push --force-with-lease ...` | **APPROVED**，`exit=0` |
+
+审计日志 `.git/gate-audit.log` 已完整记录 PASS / BLOCK / APPROVED 三类事件，含时间戳、操作人、分支、原因。
+
+### 一个已知的语义陷阱（本次实测踩到）
+
+「NOT 快进」不等于「`--force`」。`git reset --hard HEAD~1` 后再提交，若基线恰好等于远端 HEAD，则仍是**快进**推送，门禁按设计放行。构造真正的分叉必须让本地与远端**各自前进**（如：远端有 A→B，本地退到 A 后提交 C）。验证强推拦截时请按此构造，否则会误以为门禁失效。
