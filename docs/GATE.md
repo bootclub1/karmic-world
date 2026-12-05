@@ -111,11 +111,68 @@ gh api repos/bootclub1/karmic-world/branches/main/protection \
 
 > 维护提示：确需强推（如历史重写）时，须先用 PUT 整包把 `allow_force_pushes` 临时设为 `true`，操作完**立刻改回 `false`**。2026-12-05 清理探针提交时执行过一次该窗口流程，已完成并复验恢复。
 
-## 八、变更记录
+## 八、CI 必需状态检查（2026-12-05 补齐）
+
+### 为什么必须配合 PR 流程
+
+开启 `required_status_checks` 后，**直接 `git push` 到 `main` 会被永久拒绝**，即使提交完全合规：
+
+```
+remote: error: GH006: Protected branch update failed for refs/heads/main.
+remote: - Required status check "gate" is expected.
+```
+
+原因是 GitHub 的固有设计：新提交在推上去之前不存在对应的检查状态，服务端只能判定「检查缺失」。`strict: true/false` 都不影响这个行为（已实测两者均被拒）。**这不是配置错误，是必需检查只能通过 PR 生效。**
+
+### 最终配置
+
+```json
+{
+  "required_status_checks": { "strict": true, "contexts": ["gate"] },
+  "enforce_admins": true,
+  "required_pull_request_reviews": { "required_approving_review_count": 0, "dismiss_stale_reviews": true },
+  "allow_force_pushes": false,
+  "allow_deletions": false
+}
+```
+
+- 审批数设为 **0**：单人仓库可自己合并，不必找第二个人
+- `enforce_admins: true`：管理员也要走 PR，否则保护形同虚设
+
+### 日常协作流程
+
+```bash
+git checkout -b <type>/<short-desc>
+git commit -m "feat(scope): ..."
+git push -u origin <branch>
+gh pr create --fill
+gh pr checks --watch          # 等 gate 通过
+gh pr merge --merge --delete-branch
+```
+
+### 实测验证（真实 PR #1）
+
+| 场景 | 结果 |
+|---|---|
+| 直接 `git push` 到 main（合规提交） | **REJECTED** `Required status check "gate" is expected` |
+| 推送分支 | PASS |
+| PR 上 CI 运行 | `gate` **pass**，9 秒 |
+| 合并 PR | PASS，`5ba0f88..47c05c5` |
+
+### 三层防护汇总
+
+| 层 | 手段 | 能否绕过 | 作用 |
+|---|---|---|---|
+| 本地 | `.githooks/` | 能（`--no-verify`） | 及时反馈，省一次往返 |
+| 远端 | 分支保护（禁强推/禁删/管理员受限） | **不能** | 保护历史不可变 |
+| 远端 | CI 必需检查 + PR 流程 | **不能** | 拦截内容违规 |
+
+## 九、变更记录
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 1.0.0 | 2026-12-05 | 初版：5 关 + commit-msg + 审计 + 自测 12 项 |
+| 1.1.0 | 2026-12-05 | 补齐 CI 必需状态检查；确认必需检查必须配合 PR 流程，直接 push 会死锁 |
 
 ## 九、实测验证记录（2026-12-05）
 
