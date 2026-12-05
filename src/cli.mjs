@@ -254,9 +254,19 @@ async function cmdSubbot(values, positionals) {
 
     // 4) 报告
     console.log('\n──── 授权结果 ────');
-    console.log(`  状态: ${res.ok ? '\x1b[32m成功\x1b[0m' : '\x1b[31m失败\x1b[0m'}  (${res.state})`);
+    const stateTag = res.needsHuman
+      ? '\x1b[33m需人工介入\x1b[0m'
+      : res.ok ? '\x1b[32m成功\x1b[0m' : '\x1b[31m失败\x1b[0m';
+    console.log(`  状态: ${stateTag}  (${res.state})`);
     console.log(`  设备码: ${res.code}`);
     console.log(`  说明: ${res.detail}`);
+    if (res.needsHuman) {
+      console.log('');
+      console.log('  ┌─ 需要你亲自完成的一步 ─────────────────────────────');
+      console.log('  │ 在已打开的浏览器页面输入 GitHub 账号密码并点 Confirm。');
+      console.log('  │ 子 bot 不持有任何凭据，故停在此处；完成后终端会自行返回。');
+      console.log('  └─────────────────────────────────────────────────────');
+    }
     console.log('  步骤轨迹:');
     for (const s of res.steps) {
       const mk = s.status === 'ok' ? '\x1b[32m✓\x1b[0m' : s.status === 'fail' || s.status === 'blocked' ? '\x1b[31m✗\x1b[0m' : '\x1b[33m·\x1b[0m';

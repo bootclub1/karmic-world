@@ -177,6 +177,21 @@ test('页面分类：未登录页', () => {
   assert.equal(c.state, 'signed_out');
 });
 
+test('页面分类：sudo mode 密码复确认页（实测文案）', () => {
+  const c = classifyPage(
+    'Confirm access Signed in as @bootclub1 Password Forgot password? Confirm ' +
+    "Tip: You are entering sudo mode. After you've performed a sudo-protected action, " +
+    "you'll only be asked to re-authenticate again after a few hours of inactivity."
+  );
+  assert.equal(c.state, 'sudo_mode');
+  assert.ok(c.hits.includes('Confirm access'));
+});
+
+test('页面分类：sudo mode 优先于同意页（追加 scope 时的真实页面顺序）', () => {
+  const c = classifyPage('Confirm access Password Confirm Authorize github');
+  assert.equal(c.state, 'sudo_mode');
+});
+
 test('页面分类：未知页', () => {
   assert.equal(classifyPage('some random unrelated page').state, 'unknown');
 });
@@ -434,6 +449,26 @@ test('设备码剧本：未登录即停，不尝试自动登录', async () => {
   assert.equal(res.ok, false);
   assert.equal(res.state, 'signed_out');
   assert.ok(!driver.calls.some((c) => c[0] === 'fill'), '未登录不应尝试填写');
+});
+
+test('设备码剧本：sudo mode 即停并交还操作员，且不关闭浏览器', async () => {
+  const gate = new AuthorizationGate({ logger: silent });
+  const driver = makeFlowDriver([
+    PAGE_MARKERS.codeInput.join(' '),
+    PAGE_MARKERS.sudoMode.join(' ') + ' Password Confirm',
+  ]);
+  const res = await runDevicePlaybook({
+    driver, gate, userCode: 'ABCD-EFGH',
+    writeToken: gate.issueToken({ action: 'authorize', target: 'https://github.com/login/device' }),
+    logger: silent,
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.state, 'sudo_mode');
+  assert.equal(res.needsHuman, true, '应标记为需人工介入');
+  // 关键：页面要留给操作员当场输入密码，不能关掉
+  assert.ok(!driver.calls.some((c) => c[0] === 'close'), 'sudo mode 时不应关闭浏览器');
+  // 也绝不能尝试自动填密码
+  assert.ok(!driver.calls.some((c) => c[0] === 'fill' && String(c[1]).includes('password')));
 });
 
 test('设备码剧本：无令牌时拒绝执行', async () => {

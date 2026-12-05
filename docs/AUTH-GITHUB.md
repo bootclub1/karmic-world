@@ -38,12 +38,27 @@ aibot subbot auth --code ABCD-EFGH --note "为 karmic-world 开 workflow scope"
 ```
 
 子 bot 会：
-1. 打开 `https://github.com/login/device`
+1. 打开 `https://github.com/login/device`（可选带 `?skip_account_picker=true` 跳过账号选择器）
 2. 处理「Verify Session → Continue as bootclub1」
 3. 逐格填入 8 位码并逐格回读校验
 4. 提交
 5. 处理授权同意页（点 Authorize，这里会列出 `workflow` 权限）
-6. 确认「Congratulations, you're all set!」
+6. **停在 sudo-mode 密码确认页并交还操作员**（见下方「必须人工的一步」）
+7. 确认「Congratulations, you're all set!」
+
+#### 必须人工的一步：sudo mode 密码复确认
+
+对**已授权过的 OAuth App 追加 scope** 时，GitHub 会强制进入 sudo mode：
+点完 Authorize 后跳转到 `https://github.com/login/device/confirmation`，
+要求重新输入 **账号密码** 才能把新 scope 并入既有授权。
+
+> ⚠️ 这一步**不可自动化，也不应该自动化**。密码只有账号本人知道，
+> 子 bot 不持有、也不应持有任何凭据。子 bot 的正确行为是**停在这里并报告**，
+> 把控制权交还操作员 —— 这正是「授权令牌由操作员授予、模型不可自签」这条
+> 原则的落地形态。
+
+操作员在浏览器里输入密码并点 Confirm 后，`gh auth refresh` 的轮询会自动返回，
+新 scope 随即可用。sudo mode 生效后，账号在一段时间内（数小时）免重复验证。
 
 ### 步骤 3：确认结果
 
@@ -66,6 +81,7 @@ git push -u origin feat/xxx
 | `verify_session` | 自动点 Continue | 无 |
 | `code_input` | 自动逐格填写+提交 | 无 |
 | `consent` | 自动点 Authorize | 无（但请留意它展示的 scope 是否符合预期） |
+| `sudo_mode` | **停下并报告**，把控制权交还操作员 | **在此页输入账号密码并 Confirm** |
 | `success` | 成功返回 | 无 |
 | `invalid_code` | 停下，报「码无效或已过期」 | 重新跑步骤 1 拿新码（码有时效，通常 15 分钟） |
 | `slow_down` | 停下，报「被限流」 | 等几分钟再试 |
@@ -73,16 +89,29 @@ git push -u origin feat/xxx
 
 **注意**：子 bot 不持有账号密码。它假设浏览器已登录 `bootclub1`。若未登录，它会停下而不是尝试自动登录。
 
+### 实测要点（真站验证，2026-12-05）
+
+- **四通道全堵已复现**：HTTPS push、SSH push（含 deploy key）、contents API、Git Data API
+  在缺 `workflow` scope 时均返回同一条 `refusing to allow an OAuth App to create or update
+  workflow ... without workflow scope`。换传输协议无效——**这是账号级限制**。
+- **`skip_account_picker=true`**：`https://github.com/login/device?skip_account_picker=true`
+  可直达设备码表单，省掉「Verify Session → Continue as X」一步，适合无头场景。
+- **码必须一字符一次**：每个格子实际只接受 1 个字符，一次性插入多字符会被截断
+  （只落地第 1 个）；自动跳格依赖页面的 focus 迁移，批量连写会丢字符。
+  因此必须「逐格填 + 逐格回读」，这正是 `playbook-device.mjs` 的设计。
+
 ## 4. 纯手工兜底（子 bot 不可用时）
 
 1. 跑 `gh auth refresh -h github.com -s workflow`，记下码和 URL
 2. 浏览器打开 `https://github.com/login/device`
 3. 若显示「Verify Session / Continue as X」→ 点 Continue
-4. 在 8 个格子里依次输入 8 位码（连字符跳过）
+   （或直接访问 `https://github.com/login/device?skip_account_picker=true` 跳过此步）
+4. 在 8 个格子里依次输入 8 位码（连字符跳过，**一格一个字符**）
 5. 点 Continue
 6. 若出现授权同意页，确认 scope 含 `workflow`，点 Authorize
-7. 看到 `Congratulations, you're all set!` 即成功
-8. 回到终端，步骤 1 的进程应已返回
+7. **若跳到「Confirm access / Password」页（sudo mode）→ 输入账号密码点 Confirm** ← 这一步无法省略
+8. 看到 `Congratulations, you're all set!` 即成功
+9. 回到终端，步骤 1 的进程应已返回
 
 ## 5. 为什么改成了设备码而不是账号密码
 

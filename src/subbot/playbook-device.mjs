@@ -36,6 +36,8 @@ export const PAGE_MARKERS = {
   invalidCode: ["we couldn't find anything", 'Please make sure you entered the user code correctly'],
   slowDown: ['slow_down', 'too many requests', 'rate limit'],
   signedOut: ['Sign in to GitHub', 'Create your free account', 'Sign in'],
+  // 追加 scope 时 GitHub 强制 sudo mode：要求重新输入账号密码才能并入新权限
+  sudoMode: ['Confirm access', 'sudo mode', 'sudo_password', 're-authenticate'],
 };
 
 /** 设备码归一：去空格/连字符，保留字母数字大写 */
@@ -57,10 +59,11 @@ export function assertUserCode(raw) {
 export function classifyPage(text) {
   const t = String(text ?? '');
   const hit = (arr) => arr.filter((m) => t.includes(m));
-  // 判定优先级：成功 > 错误 > 同意 > 输入页 > 验证页 > 未登录
+  // 判定优先级：成功 > 错误 > sudo > 输入页 > 同意 > 验证页 > 未登录
   if (hit(PAGE_MARKERS.success).length) return { state: 'success', hits: hit(PAGE_MARKERS.success) };
   if (hit(PAGE_MARKERS.invalidCode).length) return { state: 'invalid_code', hits: hit(PAGE_MARKERS.invalidCode) };
   if (hit(PAGE_MARKERS.slowDown).length) return { state: 'slow_down', hits: hit(PAGE_MARKERS.slowDown) };
+  if (hit(PAGE_MARKERS.sudoMode).length) return { state: 'sudo_mode', hits: hit(PAGE_MARKERS.sudoMode) };
   if (hit(PAGE_MARKERS.codeInput).length) return { state: 'code_input', hits: hit(PAGE_MARKERS.codeInput) };
   if (hit(PAGE_MARKERS.consent).length >= 2) return { state: 'consent', hits: hit(PAGE_MARKERS.consent) };
   if (hit(PAGE_MARKERS.verifySession).length >= 2) return { state: 'verify_session', hits: hit(PAGE_MARKERS.verifySession) };
@@ -134,6 +137,26 @@ export async function runDevicePlaybook({
         record({ name: 'need_human', status: 'blocked', detail: '页面要求登录，子 bot 不持有登录凭据，需人工登录后重试' });
         await driver.close().catch(() => {});
         return { ok: false, state: 'signed_out', steps, detail: '浏览器未登录 GitHub，请先人工登录再运行' };
+      }
+
+      case 'sudo_mode': {
+        // 追加 scope 时 GitHub 强制 sudo mode：要求重输账号密码才能并入新权限。
+        // 这一步无法也不应该自动化 —— 子 bot 不持有凭据，必须把控制权交还操作员。
+        // 关键：**不关闭浏览器**，页面要留给操作员当场输入密码。
+        record({
+          name: 'need_human',
+          status: 'blocked',
+          detail: 'GitHub 要求 sudo mode 密码复确认（追加 scope 的强制安全步骤），已保留浏览器页面待操作员输入',
+        });
+        return {
+          ok: false,
+          state: 'sudo_mode',
+          needsHuman: true,
+          steps,
+          detail:
+            'GitHub 要求 sudo mode 密码复确认：在浏览器当前页输入账号密码并点 Confirm 即可完成授权。' +
+            '子 bot 不持有任何凭据，故停在此处交还控制权（浏览器已保持打开）。',
+        };
       }
 
       case 'verify_session': {
