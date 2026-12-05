@@ -18,7 +18,10 @@ fi
 
 # 2) 禁用路径
 say "forbidden path check"
-bad="$(git ls-files | grep -E '(^|/)\.workbuddy/|(^|/)\.env($|\.)|\.(pem|key|p12|pfx|jks|kdbx)$|(^|/)id_(rsa|ed25519|ecdsa)|credential|secret' || true)"
+# 先排除显式豁免（示例/模板文件不含真实密钥），再匹配敏感模式
+bad="$(git ls-files \
+  | grep -vE '(^|/)\.env\.(example|sample|template)$' \
+  | grep -E '(^|/)\.workbuddy/|(^|/)\.env($|\.)|\.(pem|key|p12|pfx|jks|kdbx)$|(^|/)id_(rsa|ed25519|ecdsa)|credential|secret' || true)"
 if [ -n "$bad" ]; then
   err "forbidden/sensitive paths tracked:"
   echo "$bad"

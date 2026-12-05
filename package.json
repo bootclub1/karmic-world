@@ -1,0 +1,44 @@
+{
+  "name": "karmic-world",
+  "version": "1.0.0",
+  "description": "aibot —— 一个可直接运行的本地仓库智能体：Agent 主循环 + 工具沙箱 + 仓库门禁",
+  "type": "module",
+  "bin": {
+    "aibot": "./src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "chat": "node src/cli.mjs chat",
+    "tools": "node src/cli.mjs tools",
+    "doctor": "node src/cli.mjs doctor",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:watch": "node --test --watch \"test/*.test.mjs\"",
+    "test:e2e": "node test/e2e.mjs",
+    "subbot:doctor": "node src/cli.mjs subbot doctor",
+    "subbot:auth": "node src/cli.mjs subbot auth",
+    "lint:syntax": "node --check src/cli.mjs && node --check src/agent.mjs",
+    "gate": "bash .githooks/selftest.sh",
+    "ci": "npm run lint:syntax && npm test && npm run test:e2e && npm run gate"
+  },
+  "keywords": [
+    "agent",
+    "llm",
+    "ai",
+    "cli",
+    "tool-calling",
+    "git-hooks",
+    "sandbox"
+  ],
+  "author": "bootclub1",
+  "license": "MIT",
+  "dependencies": {},
+  "files": [
+    "src/",
+    "docs/",
+    "README.md",
+    "LICENSE"
+  ]
+}

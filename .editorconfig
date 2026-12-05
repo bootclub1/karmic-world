@@ -1,0 +1,42 @@
+# ══════════════════════════════════════════════════════════════
+#  EditorConfig —— 统一编辑器行为，跨 IDE 保持一致
+#  https://editorconfig.org
+# ══════════════════════════════════════════════════════════════
+
+root = true
+
+# ── 全局默认 ──
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# ── Markdown：保留行尾空格（换行语义） ──
+[*.md]
+trim_trailing_whitespace = false
+max_line_length = off
+
+# ── Shell 脚本：4 空格缩进 ──
+[*.sh]
+indent_size = 4
+max_line_length = 100
+
+# ── 无扩展名脚本（githooks） ──
+[.githooks/*]
+indent_style = space
+indent_size = 2
+
+# ── YAML ──
+[*.{yml,yaml}]
+indent_size = 2
+
+# ── Makefile 必须用 tab ──
+[Makefile]
+indent_style = tab
+
+# ── JSON：不强制缩进（由格式化工具决定） ──
+[*.json]
+indent_size = 2

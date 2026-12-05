@@ -87,6 +87,12 @@ gate_check_identity() {
 # 2) 敏感路径
 gate_is_sensitive_path() {
   case "$1" in
+    # ── 显式豁免：示例/模板文件不含真实密钥，必须放行 ──
+    .env.example|*/.env.example)        return 1;;
+    .env.sample|*/.env.sample)          return 1;;
+    .env.template|*/.env.template)      return 1;;
+  esac
+  case "$1" in
     .workbuddy/*|*/.workbuddy/*)        return 0;;
     .env|.env.*|*.env)                  return 0;;
     *.pem|*.key|*.p12|*.pfx|*.jks|*.kdbx) return 0;;

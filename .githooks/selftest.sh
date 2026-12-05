@@ -42,6 +42,18 @@ mkdir -p secrets && echo "ghp_test" > secrets/token.txt
 git add -f secrets/token.txt
 if git commit -q -m "feat: leak" 2>/dev/null; then no "敏感路径未被拦截"; else ok "敏感路径被拦截"; fi
 
+# ── 3b. .env.example 应放行（回归：曾被误判为敏感） ──
+setup
+printf 'AIBOT_API_KEY=placeholder\n' > .env.example
+git add -f .env.example
+if git commit -q -m "feat: add env example" 2>/dev/null; then ok ".env.example 被正确放行"; else no ".env.example 被误拦截"; fi
+
+# ── 3c. 真实 .env 仍须拦截 ──
+setup
+printf 'AIBOT_API_KEY=real-secret\n' > .env
+git add -f .env
+if git commit -q -m "feat: leak env" 2>/dev/null; then no ".env 未被拦截"; else ok ".env 被拦截"; fi
+
 # ── 4. .workbuddy 目录应拦截 ──
 setup
 mkdir -p .workbuddy && echo data > .workbuddy/x.json
