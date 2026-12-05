@@ -20,6 +20,8 @@
     "subbot:doctor": "node src/cli.mjs subbot doctor",
     "subbot:auth": "node src/cli.mjs subbot auth",
     "lint:syntax": "node scripts/lint-syntax.mjs",
+    "smoke:subbot": "node scripts/smoke-subbot.mjs",
+    "ci:matrix": "node scripts/ci-matrix.mjs",
     "gate": "bash .githooks/selftest.sh",
     "ci": "npm run lint:syntax && npm test && npm run test:e2e && npm run gate"
   },

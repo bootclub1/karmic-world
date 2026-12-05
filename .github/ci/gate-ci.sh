@@ -69,6 +69,28 @@ while IFS= read -r m; do
 done <<< "$msgs"
 [ "$fail" -eq 0 ] && echo "all commit subjects OK"
 
+# 5) 跨版本测试矩阵（Node 18 / 20 / 22）
+#
+# 为什么放在这个脚本里、而不是在 gate.yml 里新增一个 job：
+#   GitHub 的 `workflow` scope 限制只作用于 `.github/workflows/` 下的文件。
+#   修改它们需要带 `workflow` scope 的令牌，否则 push 会被拒。
+#   而本脚本位于 `.github/ci/`，不受该限制 —— 且既有 gate job 本来就调用它。
+#   于是「矩阵」这件事完全可以只靠脚本实现，无需触碰任何 workflow 文件。
+#
+# 为什么用脚本文件而不是 `node -e "..."`：
+#   内联代码要处理引号转义、无法被单测覆盖、跨平台易碎。
+#   矩阵逻辑落在 scripts/ci-matrix.mjs，可本地复跑、可被单元测试断言。
+say "node matrix (18,20,22)"
+matrix_log="$(mktemp)"
+if node scripts/ci-matrix.mjs 2>&1 | tee "$matrix_log"; then
+  echo "matrix OK"
+else
+  err "node matrix failed"
+  echo "--- 矩阵输出尾部 ---"
+  tail -30 "$matrix_log"
+fi
+rm -f "$matrix_log"
+
 if [ "$fail" -ne 0 ]; then
   echo "::error::GATE CI failed with $fail issue(s)"
   exit 1

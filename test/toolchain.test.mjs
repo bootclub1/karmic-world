@@ -14,12 +14,13 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { collectTestFiles, buildTestArgs, TEST_FILE_PATTERN } from '../scripts/run-tests.mjs';
 import { collectMjs, checkFile } from '../scripts/lint-syntax.mjs';
+import { DEFAULT_MATRIX, MATRIX_STEPS, parseMatrix, resolveRunner } from '../scripts/ci-matrix.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const readPkg = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
@@ -110,5 +111,84 @@ describe('工具链 · 版本声明', () => {
     assert.ok(scripts.ci.includes('lint:syntax'));
     assert.ok(scripts.ci.includes('npm test'));
     assert.ok(scripts.ci.includes('test:e2e'));
+  });
+});
+
+describe('工具链 · 跨版本矩阵', () => {
+  test('默认矩阵覆盖 engines 下限与主流 LTS', () => {
+    assert.deepEqual([...DEFAULT_MATRIX], [18, 20, 22]);
+    const { engines } = readPkg();
+    const minMajor = Number(String(engines.node).match(/(\d+)/)[1]);
+    assert.equal(DEFAULT_MATRIX[0], minMajor, '矩阵首项必须等于 engines.node 下限');
+  });
+
+  test('矩阵版本解析：默认值、自定义、去重排序、拒绝非法输入', () => {
+    assert.deepEqual(parseMatrix(undefined), [18, 20, 22]);
+    assert.deepEqual(parseMatrix(''), [18, 20, 22]);
+    assert.deepEqual(parseMatrix('22,18'), [18, 22]);
+    assert.deepEqual(parseMatrix('20,20,18'), [18, 20]);
+    assert.throws(() => parseMatrix('18,abc'), /非法的 Node 版本号/);
+    assert.throws(() => parseMatrix('-1'), /非法的 Node 版本号/);
+  });
+
+  test('每一步都指向真实存在的脚本文件（杜绝内联代码与拼写漂移）', () => {
+    for (const step of MATRIX_STEPS) {
+      const full = join(ROOT, step.script);
+      assert.ok(existsSync(full), `矩阵步骤 ${step.name} 指向不存在的文件：${step.script}`);
+      assert.ok(!step.script.includes('*'), '矩阵步骤不得使用通配符');
+    }
+    const names = MATRIX_STEPS.map((s) => s.name);
+    assert.deepEqual(names, ['syntax', 'unit', 'e2e', 'subbot-smoke']);
+  });
+
+  test('解析执行器：当前版本用自身可执行文件，其余走 npx', () => {
+    const curMajor = Number(process.versions.node.split('.')[0]);
+    const self = resolveRunner(curMajor);
+    assert.equal(self.cmd, process.execPath);
+    assert.deepEqual(self.prefix, []);
+
+    const other = resolveRunner(curMajor === 18 ? 20 : 18);
+    assert.equal(other.cmd, 'npx');
+    assert.deepEqual(other.prefix, ['-y', `node@${curMajor === 18 ? 20 : 18}`]);
+  });
+});
+
+describe('工具链 · CI 门禁接线（绕开 workflow scope 限制）', () => {
+  const gateScript = () => readFileSync(join(ROOT, '.github', 'ci', 'gate-ci.sh'), 'utf8');
+  /** 只保留真正的命令行，剔除注释 —— 否则注释里的示例文本会误伤断言 */
+  const gateCommands = () =>
+    gateScript()
+      .split('\n')
+      .filter((line) => {
+        const t = line.trim();
+        return t !== '' && !t.startsWith('#');
+      })
+      .join('\n');
+
+  test('gate 门禁脚本调用矩阵，且实际命令不触碰 workflows 目录', () => {
+    const raw = gateScript();
+    assert.ok(raw.includes('scripts/ci-matrix.mjs'), 'gate-ci.sh 应调用矩阵脚本');
+    // 关键不变量：矩阵不得依赖 .github/workflows/ —— 修改该目录需要 workflow scope
+    assert.ok(
+      !gateCommands().includes('.github/workflows/'),
+      '门禁脚本的实际命令不应引用 workflows 目录',
+    );
+  });
+
+  test('gate 门禁脚本不含内联 node 代码（引号转义地狱 + 无法单测）', () => {
+    assert.ok(!/node\s+-e\s/.test(gateCommands()), 'gate-ci.sh 不得使用 node -e 内联代码');
+  });
+
+  test('矩阵脚本与冒烟脚本均可被 node --check 解析', async () => {
+    assert.equal(await checkFile(join(ROOT, 'scripts', 'ci-matrix.mjs')), null);
+    assert.equal(await checkFile(join(ROOT, 'scripts', 'smoke-subbot.mjs')), null);
+  });
+
+  test('冒烟脚本实际可运行且退出码为 0（不依赖浏览器）', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const out = execFileSync(process.execPath, [join(ROOT, 'scripts', 'smoke-subbot.mjs')], {
+      encoding: 'utf8',
+    });
+    assert.ok(out.includes('冒烟通过'), `冒烟输出异常：${out}`);
   });
 });

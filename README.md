@@ -250,9 +250,11 @@ export AIBOT_MODEL=claude-sonnet-4-20250514
 ## 开发
 
 ```bash
-npm test              # 122 项测试（Node 18/20/22 均通过）
+npm test              # 133 项测试（Node 18/20/22 均通过）
 npm run test:watch    # 监听模式
 npm run lint:syntax   # 语法检查（src/ 全量，跨平台）
+npm run smoke:subbot  # 子 bot 安全边界冒烟（不需浏览器）
+npm run ci:matrix     # 跨版本矩阵：Node 18/20/22 × 语法/单测/E2E/冒烟
 npm run ci            # 完整 CI：语法 + 测试 + 端到端 + 门禁
 ```
 
