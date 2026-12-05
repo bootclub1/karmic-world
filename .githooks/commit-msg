@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# GATE · commit-msg —— Conventional Commits 格式 + 首行长度
+set -uo pipefail
+GATE_STAGE="commit-msg"
+. "$(git rev-parse --show-toplevel)/.githooks/lib/gate.sh"
+gate_init
+gate_banner "commit-msg"
+
+if ! gate_check_commit_msg "$1"; then gate_reject; fi
+gate_audit "PASS" "$GATE_STAGE | $(head -n1 "$1")"

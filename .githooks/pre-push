@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# ══════════════════════════════════════════════════════════════
+#  GATE · pre-push —— 直推/强推/删分支 审批门禁
+#  stdin 每行格式: <local_ref> <local_sha> <remote_ref> <remote_sha>
+# ══════════════════════════════════════════════════════════════
+set -uo pipefail
+GATE_STAGE="pre-push"
+. "$(git rev-parse --show-toplevel)/.githooks/lib/gate.sh"
+gate_init
+gate_banner "pre-push"
+
+REMOTE="${1:-origin}"
+rc=0
+pushed=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "${local_ref:-}" ] && continue
+  branch="${remote_ref#refs/heads/}"
+  is_protected=0
+  gate_is_protected_branch "$branch" && is_protected=1
+
+  # ── 删除分支 ──
+  if gate_zero_sha "$local_sha"; then
+    if [ $is_protected -eq 1 ]; then
+      gate_block "禁止删除受保护分支 $branch"
+      gate_reason "删除受保护分支：$branch"
+      rc=1
+    else
+      gate_ok "删除非保护分支 $branch"
+    fi
+    continue
+  fi
+
+  # ── 计算快进 / 强推 ──
+  is_ff=1
+  if ! gate_zero_sha "$remote_sha"; then
+    git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null || is_ff=0
+  fi
+
+  if [ $is_protected -eq 1 ]; then
+    if [ $is_ff -eq 0 ]; then
+      # 强推受保护分支：必须有审批令牌
+      if [ -n "${GATE_APPROVE_FORCE_PUSH:-}" ] && [ "${GATE_APPROVE_FORCE_PUSH}" = "$branch" ]; then
+        gate_ok "强推 $branch 已审批（GATE_APPROVE_FORCE_PUSH=$branch）"
+        gate_audit "APPROVED" "force-push $branch ($remote_sha -> $local_sha)"
+      else
+        gate_block "强推受保护分支 $branch 需审批"
+        gate_reason "强推 $branch 未审批（${remote_sha:0:7} -> ${local_sha:0:7}）"
+        rc=1
+      fi
+    else
+      gate_ok "受保护分支 $branch 快进推送"
+    fi
+  else
+    gate_ok "推送 $branch（非保护分支）"
+  fi
+
+  # ── 待推提交的身份/密钥复查 ──
+  if ! gate_zero_sha "$remote_sha"; then
+    range="$remote_sha..$local_sha"
+  else
+    range="$local_sha"
+  fi
+  bad_author="$(git log --format='%an <%ae>' "$range" 2>/dev/null \
+    | grep -v -F -x "$GATE_IDENTITY_NAME <$GATE_IDENTITY_EMAIL>" | sort -u | head -5)"
+  if [ -n "$bad_author" ]; then
+    while IFS= read -r a; do
+      [ -z "$a" ] && continue
+      gate_block "待推提交含非白名单作者：$a"
+      gate_reason "作者不在白名单：$a"
+    done <<< "$bad_author"
+    rc=1
+  else
+    gate_ok "待推提交作者全部为白名单身份"
+  fi
+
+  pushed=$((pushed+1))
+done
+
+if [ $rc -ne 0 ]; then gate_reject; fi
+gate_audit "PASS" "$GATE_STAGE | $REMOTE | 分支数=$pushed"

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# GATE · pre-commit —— 身份 / 敏感路径 / 体积 / 密钥指纹
+set -uo pipefail
+GATE_STAGE="pre-commit"
+. "$(git rev-parse --show-toplevel)/.githooks/lib/gate.sh"
+gate_init
+gate_banner "pre-commit"
+
+rc=0
+gate_check_identity || rc=1
+gate_check_staged   || rc=1
+
+if [ $rc -ne 0 ]; then gate_reject; fi
+gate_audit "PASS" "$GATE_STAGE | 暂存区检查通过"
