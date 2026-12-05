@@ -250,10 +250,10 @@ export AIBOT_MODEL=claude-sonnet-4-20250514
 ## 开发
 
 ```bash
-npm test              # 75 项测试
+npm test              # 122 项测试（Node 18/20/22 均通过）
 npm run test:watch    # 监听模式
-npm run lint:syntax   # 语法检查
-npm run ci            # 完整 CI：语法 + 测试 + 门禁
+npm run lint:syntax   # 语法检查（src/ 全量，跨平台）
+npm run ci            # 完整 CI：语法 + 测试 + 端到端 + 门禁
 ```
 
 贡献前请读 [CONTRIBUTING.md](CONTRIBUTING.md)。提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。
