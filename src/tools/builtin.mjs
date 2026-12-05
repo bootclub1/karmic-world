@@ -20,6 +20,7 @@ import { readFile, writeFile, readdir, stat, appendFile } from 'node:fs/promises
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { resolveSafePath, assertCommandAllowed } from './sandbox.mjs';
+import { buildBrowserTools } from './browser.mjs';
 import { AibotError, ErrorCode } from '../util/errors.mjs';
 
 const DEFAULT_OUTPUT_LIMIT = 20000;
@@ -38,7 +39,7 @@ function withLineNumbers(text) {
   return lines.map((l, i) => `${String(i + 1).padStart(width, ' ')}│ ${l}`).join('\n');
 }
 
-export function buildTools({ config, logger }) {
+export function buildTools({ config, logger, subbot = null, writeToken = null } = {}) {
   const ctx = { workspace: config.workspace, allowedRoots: config.allowedRoots };
   const tools = [];
 
@@ -314,6 +315,11 @@ export function buildTools({ config, logger }) {
       }, null, 2);
     },
   });
+
+  // ── 可选：浏览器子 bot 工具集（仅在传入 subbot 时注入） ──
+  if (subbot) {
+    for (const t of buildBrowserTools({ logger, subbot, writeToken })) tools.push(t);
+  }
 
   return tools;
 }

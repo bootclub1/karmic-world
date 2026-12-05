@@ -17,6 +17,8 @@
     "test": "node --test \"test/*.test.mjs\"",
     "test:watch": "node --test --watch \"test/*.test.mjs\"",
     "test:e2e": "node test/e2e.mjs",
+    "subbot:doctor": "node src/cli.mjs subbot doctor",
+    "subbot:auth": "node src/cli.mjs subbot auth",
     "lint:syntax": "node --check src/cli.mjs && node --check src/agent.mjs",
     "gate": "bash .githooks/selftest.sh",
     "ci": "npm run lint:syntax && npm test && npm run test:e2e && npm run gate"

@@ -5,6 +5,47 @@
 
 ## [Unreleased]
 
+### 新增 · 浏览器子 bot（子智能体）
+
+- **授权权限门** `AuthorizationGate`（`src/subbot/gate.mjs`）
+  - 默认拒绝 + host 白名单（默认仅 `github.com`）
+  - 动作分级：`read` / `write` / `commit`，写与提交类必须持一次性令牌
+  - 令牌一次性消费（防重放）、绑定动作+目标、5 分钟 TTL、过期作废
+  - 审计每个决策（issue/allow/deny），meta 敏感字段自动脱敏
+  - 「令牌由操作员在 CLI 授予，模型无法自签」—— 这是授权为真的关键
+
+- **bsk 浏览器驱动** `BrowserDriver`（`src/subbot/browser.mjs`）
+  - 封装 browser-skill（bsk CLI 0.6.x）：open/sync/snapshot/fill/click/read/close
+  - 内建纪律：导航后必须 sync（控制上下文会失效），session 显式传递
+
+- **设备码授权剧本**（`src/subbot/playbook-device.mjs`）
+  - 自适应状态机：verify_session → code_input → consent → success / invalid_code / slow_down / signed_out
+  - 8 格设备码逐格填写 + 逐格回读校验（避开「数组 keypress 全落一格」的经典失败）
+  - 未登录/限流/无效码均「停下并报告」，绝不盲操作
+  - 真实验收：无效码跑真站，在真实无效码页正确停下
+
+- **声明式剧本引擎**（`src/subbot/runbook.mjs`）
+  - 步骤动作：open/click/fill/press/read/assertText/waitFor/sync/snapshot/wait
+  - `{{var}}` 变量插值；断言失败即停；host 越界立即拒绝
+  - 授权单位 = 整段经审查的剧本在授权 host 上跑一次
+
+- **工具集**（`src/tools/browser.mjs`）
+  - `browser_doctor` / `browser_snapshot`（read）
+  - `browser_authorize_device` / `browser_runbook`（commit，需注入令牌）
+  - 仅在 `--enable-browser` 时注入，默认工具集仍为 7 个
+
+- **CLI**：新增 `subbot doctor|auth|runbook` 子命令；`run` 支持 `--enable-browser --authorize-write`
+
+### 新增 · 文档
+
+- `docs/SUBBOT.md`（子 bot 定位、权限模型、剧本规范、安全边界）
+- `docs/AUTH-GITHUB.md`（workflow scope 问题的设备码解决方案 + 手工兜底）
+
+### 测试
+
+- `test/subbot.test.mjs`（37 项）：权限门/host 白名单/令牌一次性/过期/绑定/审计；页面分类六分支；设备码归一；剧本引擎；设备码剧本状态机全流程（mock 驱动）
+- 单元测试总数 75 → **112**；CI 增加子 bot 模块冒烟
+
 ## [1.0.0] - 2026-12-05
 
 首个可用版本。从「只有门禁的空仓库」补齐为完整的可运行智能体。

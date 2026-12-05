@@ -28,6 +28,7 @@ import { Agent } from './agent.mjs';
 import { SessionStore } from './session-store.mjs';
 import { createLogger, createPrettyLogger } from './util/logger.mjs';
 import { AibotError, ErrorCode } from './util/errors.mjs';
+import { BrowserAuthorizerSubbot } from './subbot/index.mjs';
 
 const HELP = `
 aibot —— 本地仓库智能体
@@ -40,6 +41,11 @@ aibot —— 本地仓库智能体
   aibot sessions              列出历史会话
   aibot resume <id> "<任务>"   恢复会话继续
   aibot doctor                环境自检
+  aibot subbot doctor         浏览器自动化子 bot 环境自检
+  aibot subbot auth --code XXXX-XXXX [--note 用途]
+                              纯脚本完成 GitHub 设备码授权（无需 LLM）
+  aibot subbot runbook <file.json>
+                              执行声明式网页剧本
 
 选项:
   --model <name>       覆盖模型
@@ -47,6 +53,10 @@ aibot —— 本地仓库智能体
   --max-turns <n>      覆盖最大轮次
   --workspace <path>   覆盖工作区
   --allow-shell        本次允许执行白名单命令
+  --enable-browser     启用浏览器子 bot 工具集（browser_* 工具）
+  --authorize-write <note>
+                       为浏览器写/提交动作注入一次性授权令牌（仅操作员可授予）
+  --bsk-bin <path>     指定 bsk 可执行文件路径
   --log-level <lvl>    debug|info|warn|error
   --json               以 JSON 输出结果（脚本用）
   -h, --help           显示帮助
@@ -66,7 +76,7 @@ function exit(code, msg) {
 }
 
 /** 构建完整运行时（config → logger → provider → registry → agent） */
-function buildRuntime(overrides, { pretty = false, onEvent } = {}) {
+function buildRuntime(overrides, { pretty = false, onEvent, subbot = null, writeToken = null } = {}) {
   const config = loadConfig(overrides);
   const logger = pretty
     ? createPrettyLogger({ level: config.logLevel })
@@ -74,10 +84,29 @@ function buildRuntime(overrides, { pretty = false, onEvent } = {}) {
 
   const provider = createProvider({ ...config, logger });
   const registry = new ToolRegistry({ logger });
-  for (const t of buildTools({ config, logger })) registry.register(t);
+  for (const t of buildTools({ config, logger, subbot, writeToken })) registry.register(t);
 
   const agent = new Agent({ provider, registry, config, logger, onEvent });
   return { config, logger, provider, registry, agent };
+}
+
+/**
+ * 构造一个子 bot 实例 + 实时事件打印。
+ * 子 bot 的审计事件直接打到 stderr，操作员能看到每一步授权决策。
+ */
+function makeSubbot(values, { quiet = false } = {}) {
+  const logger = createLogger({ level: values['log-level'] ?? 'info' });
+  const subbot = new BrowserAuthorizerSubbot({
+    bskBin: values['bsk-bin'],
+    logger,
+    onAudit: quiet ? undefined : (ev) => {
+      const mark = ev.decision === 'deny' ? '\x1b[31m✗\x1b[0m'
+        : ev.decision === 'issue' ? '\x1b[33m◆\x1b[0m'
+        : '\x1b[32m✓\x1b[0m';
+      process.stderr.write(`${mark} \x1b[2m[gate] ${ev.decision} ${ev.action ?? ''} ${ev.reason ?? ''} ${ev.target ?? ev.host ?? ''}\x1b[0m\n`);
+    },
+  });
+  return subbot;
 }
 
 /** 交互模式事件渲染 */
@@ -180,9 +209,85 @@ async function cmdDoctor() {
   exit(allOk ? 0 : 1);
 }
 
+/**
+ * 子 bot 子命令
+ *   aibot subbot doctor            自检浏览器自动化环境
+ *   aibot subbot auth --code XXXX  纯脚本完成 GitHub 设备码授权（无需 LLM）
+ *   aibot subbot runbook <file>    执行声明式剧本文件（JSON）
+ */
+async function cmdSubbot(values, positionals) {
+  const sub = positionals[1];
+
+  if (sub === 'doctor') {
+    const subbot = makeSubbot(values, { quiet: true });
+    const r = await subbot.doctor();
+    console.log('浏览器自动化环境自检：\n');
+    console.log(`  ${r.bsk.ok ? '\x1b[32m✓\x1b[0m' : '\x1b[31m✗\x1b[0m'} bsk 可执行    ${r.bskBin}`);
+    if (!r.bsk.ok) console.log(`    \x1b[2m${r.bsk.output.split('\n')[0]}\x1b[0m`);
+    const br = r.browsers;
+    console.log(`  ${br.ok ? '\x1b[32m✓\x1b[0m' : '\x1b[33m○\x1b[0m'} 浏览器实例   ${br.data ? JSON.stringify(br.data).slice(0, 120) : (br.error ?? '无在线实例')}`);
+    console.log('');
+    exit(r.bsk.ok ? 0 : 1);
+    return;
+  }
+
+  if (sub === 'auth') {
+    // 纯脚本授权：操作员在命令行敲这条命令，本身就是人工授权动作
+    const code = values.code;
+    if (!code) exit(2, '用法: aibot subbot auth --code XXXX-XXXX [--note "用途"]');
+
+    const subbot = makeSubbot(values);
+    // 1) 环境自检，避免带病操作
+    const doc = await subbot.doctor();
+    if (!doc.bsk.ok) exit(1, 'bsk 未就绪，请先运行 `aibot subbot doctor`');
+
+    // 2) 操作员敲命令 = 授权。签发 commit 级令牌（默认 TTL 5 分钟）
+    const token = subbot.issueWriteToken({
+      action: 'authorize',
+      target: 'https://github.com/login/device',
+      approval: { by: 'operator-cli', note: values.note ?? 'CLI 直接授权' },
+    });
+    process.stderr.write('\x1b[2m[gate] 已签发一次性授权令牌（operator-cli），开始执行设备码授权剧本…\x1b[0m\n');
+
+    // 3) 跑剧本
+    const res = await subbot.authorizeWithCode({ code, writeToken: token });
+
+    // 4) 报告
+    console.log('\n──── 授权结果 ────');
+    console.log(`  状态: ${res.ok ? '\x1b[32m成功\x1b[0m' : '\x1b[31m失败\x1b[0m'}  (${res.state})`);
+    console.log(`  设备码: ${res.code}`);
+    console.log(`  说明: ${res.detail}`);
+    console.log('  步骤轨迹:');
+    for (const s of res.steps) {
+      const mk = s.status === 'ok' ? '\x1b[32m✓\x1b[0m' : s.status === 'fail' || s.status === 'blocked' ? '\x1b[31m✗\x1b[0m' : '\x1b[33m·\x1b[0m';
+      console.log(`    ${mk} ${s.name}: ${s.status}${s.detail ? ' — ' + String(s.detail).slice(0, 100) : ''}`);
+    }
+    console.log('');
+    exit(res.ok ? 0 : 1);
+    return;
+  }
+
+  if (sub === 'runbook') {
+    const file = positionals[2];
+    if (!file) exit(2, '用法: aibot subbot runbook <path.json> [--host github.com]');
+    const { readFile } = await import('node:fs/promises');
+    let spec;
+    try { spec = JSON.parse(await readFile(file, 'utf8')); }
+    catch (e) { exit(2, `剧本文件读取/解析失败: ${e.message}`); return; }
+
+    const subbot = makeSubbot(values);
+    const token = subbot.issueWriteToken({ action: 'authorize', target: `https://${spec.targetHost ?? 'github.com'}/`, approval: { by: 'operator-cli', note: 'runbook' } });
+    const res = await subbot.runBook({ steps: spec.steps, targetHost: spec.targetHost ?? 'github.com', writeToken: token, params: spec.params ?? {} });
+    console.log(JSON.stringify({ ok: res.ok, detail: res.detail, steps: res.steps }, null, 2));
+    exit(res.ok ? 0 : 1);
+    return;
+  }
+
+  exit(2, `未知 subbot 子命令: ${sub ?? '(空)'}\n用法: aibot subbot doctor | auth --code XXXX | runbook <file>`);
+}
+
 function cliOverrides(values) {
   const o = {};
-  if (values.model) o.model = values.model;
   if (values.provider) o.provider = values.provider;
   if (values['max-turns']) o.maxTurns = Number(values['max-turns']);
   if (values.workspace) o.workspace = values.workspace;
@@ -202,6 +307,11 @@ async function main() {
         'max-turns': { type: 'string' },
         workspace: { type: 'string' },
         'allow-shell': { type: 'boolean' },
+        'enable-browser': { type: 'boolean' },
+        'authorize-write': { type: 'string' },
+        'bsk-bin': { type: 'string' },
+        code: { type: 'string' },
+        note: { type: 'string' },
         'log-level': { type: 'string' },
         json: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
@@ -227,6 +337,9 @@ async function main() {
       case 'doctor':
         await cmdDoctor();
         break;
+      case 'subbot':
+        await cmdSubbot(values, positionals);
+        break;
 
       case 'sessions': {
         const store = new SessionStore({ root: REPO_ROOT });
@@ -246,8 +359,23 @@ async function main() {
         if (!prompt) exit(2, '缺少任务描述。用法: aibot run "<任务>"');
 
         const events = [];
+        let subbot = null;
+        let writeToken = null;
+        if (values['enable-browser']) {
+          subbot = makeSubbot(values, { quiet: true });
+          // 只有操作员在命令行传了 --authorize-write 才注入写令牌：
+          // 模型无法自己签发，这是「授权是真授权」的核心
+          if (values['authorize-write'] !== undefined) {
+            writeToken = subbot.issueWriteToken({
+              action: 'authorize',
+              target: 'https://github.com/login/device',
+              approval: { by: 'operator-cli', note: values['authorize-write'] || '(no note)' },
+            });
+          }
+        }
         const { agent } = buildRuntime(cliOverrides(values), {
           onEvent: (ev) => { events.push(ev); },
+          subbot, writeToken,
         });
         const result = await agent.run(prompt);
 

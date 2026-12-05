@@ -99,10 +99,37 @@ node src/cli.mjs run "列出所有 mjs 文件" --json
 | `aibot sessions` | 列出历史会话 |
 | `aibot resume <id> "<任务>"` | 恢复会话继续 |
 | `aibot doctor` | 环境自检 |
+| `aibot subbot doctor` | 浏览器子 bot 环境自检（bsk + 浏览器在线） |
+| `aibot subbot auth --code XXXX-XXXX` | 纯脚本完成 GitHub 设备码授权（无需 LLM） |
+| `aibot subbot runbook <file.json>` | 执行声明式网页剧本 |
 
 **常用选项：** `--model` `--provider` `--max-turns` `--workspace` `--allow-shell` `--log-level` `--json`
+浏览器相关：`--enable-browser` `--authorize-write <note>` `--bsk-bin <path>`
 
 **退出码：** `0` 成功 ｜ `1` 运行失败 ｜ `2` 用法错误 ｜ `3` 配置错误
+
+---
+
+## 浏览器子 bot（子智能体）
+
+主 Agent 之外的一个专用子 bot，用**脚本模拟手工网页操作**——例如 GitHub 设备码授权、登录态检查、固定表单流程。
+
+```bash
+# 环境自检
+aibot subbot doctor
+
+# 纯脚本跑完 GitHub 设备码授权（设备码来自 `gh auth refresh -s workflow`）
+aibot subbot auth --code ABCD-EFGH --note "开 workflow scope"
+
+# 主 Agent 也能用浏览器工具；写/提交动作需操作员显式授权
+aibot run --enable-browser --authorize-write "批准设备授权" "用码 ABCD-EFGH 完成设备授权"
+```
+
+**为什么它比「模型随便点网页」可靠**：把已验证的步骤固化成剧本（状态机/声明式），而不是每步让模型临场决定点哪个元素。
+
+**授权是真授权**：写/提交动作需要**一次性令牌**（绑定动作+目标+5 分钟 TTL，用后即焚），令牌由操作员在 CLI 授予，**模型无法自己签发**。Host 默认白名单仅 `github.com`。每个授权决策都写审计日志。
+
+详见 [docs/SUBBOT.md](docs/SUBBOT.md)；卡住的 `workflow` scope 问题见 [docs/AUTH-GITHUB.md](docs/AUTH-GITHUB.md)。
 
 ---
 

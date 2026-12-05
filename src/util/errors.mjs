@@ -29,6 +29,11 @@ export const ErrorCode = {
   // Agent 类 4xxx
   AGENT_MAX_TURNS: 'E4001',
   AGENT_ABORTED: 'E4002',
+
+  // 子 bot 类 5xxx
+  SUBBOT_UNAUTHORIZED: 'E5001',
+  SUBBOT_PLAYBOOK_FAILED: 'E5002',
+  SUBBOT_BROWSER_UNAVAILABLE: 'E5003',
 };
 
 export class AibotError extends Error {
