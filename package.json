@@ -14,12 +14,12 @@
     "chat": "node src/cli.mjs chat",
     "tools": "node src/cli.mjs tools",
     "doctor": "node src/cli.mjs doctor",
-    "test": "node --test \"test/*.test.mjs\"",
-    "test:watch": "node --test --watch \"test/*.test.mjs\"",
+    "test": "node scripts/run-tests.mjs",
+    "test:watch": "node scripts/run-tests.mjs --watch",
     "test:e2e": "node test/e2e.mjs",
     "subbot:doctor": "node src/cli.mjs subbot doctor",
     "subbot:auth": "node src/cli.mjs subbot auth",
-    "lint:syntax": "node --check src/cli.mjs && node --check src/agent.mjs",
+    "lint:syntax": "node scripts/lint-syntax.mjs",
     "gate": "bash .githooks/selftest.sh",
     "ci": "npm run lint:syntax && npm test && npm run test:e2e && npm run gate"
   },
@@ -37,6 +37,7 @@
   "dependencies": {},
   "files": [
     "src/",
+    "scripts/",
     "docs/",
     "README.md",
     "LICENSE"

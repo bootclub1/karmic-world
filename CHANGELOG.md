@@ -46,6 +46,29 @@
 - `test/subbot.test.mjs`（37 项）：权限门/host 白名单/令牌一次性/过期/绑定/审计；页面分类六分支；设备码归一；剧本引擎；设备码剧本状态机全流程（mock 驱动）
 - 单元测试总数 75 → **112**；CI 增加子 bot 模块冒烟
 
+### 修复 · 跨版本测试入口
+
+- **`npm test` 在其自称支持的最低版本上跑不起来**：`package.json` 声明 `engines.node >= 18.0.0`，
+  但测试脚本用的是 `node --test "test/*.test.mjs"` —— 测试运行器的 glob 语法需 Node ≥ 21，
+  在 Node 18/20 上直接报 `Could not find 'test/*.test.mjs'`。实测确认：
+
+  | 写法 | Node 18 | Node 20 | Node 22（Windows） |
+  |---|---|---|---|
+  | `node --test "test/*.test.mjs"` | ✗ 找不到 | ✗ 找不到 | ✓ |
+  | `node --test test/` | ✓ 但混入 e2e | ✓ 但混入 e2e | ✗ `MODULE_NOT_FOUND` |
+  | `node scripts/run-tests.mjs` | ✓ | ✓ | ✓ |
+
+- **目录发现会误执行验收脚本**：Node 的「`test/` 目录内所有文件」规则会把 `test/e2e.mjs`
+  当作单元测试文件一并执行，导致单测结果混入 e2e 统计。
+- **修复方式**：新增 `scripts/run-tests.mjs`，自行枚举 `test/*.test.mjs`（天然排除 e2e），
+  再把**显式文件清单**交给 `node --test`；显式路径在所有版本与平台上语义一致，无需任何 glob 展开。
+- **新增 `scripts/lint-syntax.mjs`**：改用 Node 标准库递归遍历 `src/`，不再依赖
+  `find`（Windows `cmd.exe` 不可用，会造成「本地通过、CI 失败」的假绿）。
+- **新增 `test/toolchain.test.mjs`（10 项）**：以**行为断言**固化上述结论
+  （断言传给 `node --test` 的参数不含通配符、收集规则排除 e2e、语法检查递归到子目录），
+  避免注释中的示例文本造成误伤。
+- 单元测试总数 112 → **122**；**Node 18.20.8 / 20 / 22 三版本实测均 122/122 通过**。
+
 ## [1.0.0] - 2026-12-05
 
 首个可用版本。从「只有门禁的空仓库」补齐为完整的可运行智能体。
